@@ -1,0 +1,14 @@
+Servo safeLatch;
+
+const int SERVO_PIN = 9;
+const int LOCKED_POS = 0;
+const int UNLOCKED_POS = 90;
+--------------------
+Servo safeLatch1;
+Servo safeLatch2;
+
+const int SERVO1_PIN = 9;
+const int SERVO2_PIN = 13;
+
+const int LOCKED_POS = 0;
+const int UNLOCKED_POS = 90;
