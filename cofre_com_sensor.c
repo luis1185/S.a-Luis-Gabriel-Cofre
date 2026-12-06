@@ -3,49 +3,34 @@
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 
-
-// LCD I2C
+// I2C LCD (address 0x27, 16x2)
 LiquidCrystal_I2C lcd(0x27, 16, 2);
 
-
-// DOIS SERVOMOTORES
+// Servos that move the safe latches
 Servo safeLatch1;
 Servo safeLatch2;
 
-
 const int SERVO1_PIN = 9;
-const int SERVO2_PIN = 13;
-
-
+const int SERVO2_PIN = 13; // Altere caso esteja usando outro pino (ex: A3)
 const int LOCKED_POS = 0;
 const int UNLOCKED_POS = 90;
 
-
-// SENHAS
-const String OPEN_PIN = "1234";
-const String CLOSE_PIN = "5678";
-
-
-// LEDs e buzzer
+// Status LEDs and buzzer
 const int GREEN_LED = 10;
 const int RED_LED = 11;
 const int BUZZER = 12;
 
-
-// SENSOR ULTRASSÔNICO
+// ===== HC-SR04 sensor =====
 const int TRIG_PIN = A0;
 const int ECHO_PIN = A2;
-
-
 const int DISTANCE_LIMIT = 20;
 const unsigned long SENSOR_INTERVAL = 300;
 unsigned long lastSensorRead = 0;
+// ==========================
 
-
-// TECLADO 4x4
+// 4x4 keypad layout
 const byte ROWS = 4;
 const byte COLS = 4;
-
 
 char keys[ROWS][COLS] = {
   {'1', '2', '3', 'A'},
@@ -54,10 +39,9 @@ char keys[ROWS][COLS] = {
   {'*', '0', '#', 'D'}
 };
 
-
+// Keypad wiring: rows on D2-D5, columns on D6, D7, D8, A1
 byte rowPins[ROWS] = {2, 3, 4, 5};
 byte colPins[COLS] = {6, 7, 8, A1};
-
 
 Keypad keypad = Keypad(
   makeKeymap(keys),
@@ -67,467 +51,250 @@ Keypad keypad = Keypad(
   COLS
 );
 
+const String CORRECT_PIN = "1234";
 
-String enteredPIN = "";
-int wrongAttempts = 0;
-
-
-// ESTADO DO COFRE
-bool safeOpen = false;
-
-
-
-
-// =================================
-// CONTROLE DOS DOIS SERVOS
-// =================================
-
-
-void openSafe() {
-
-
-  safeLatch1.write(UNLOCKED_POS);
-  safeLatch2.write(UNLOCKED_POS);
-
-
-  safeOpen = true;
-
-
-  digitalWrite(RED_LED, LOW);
-  digitalWrite(GREEN_LED, HIGH);
-
-
-  lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.print("ACCESS GRANTED");
-
-
-  lcd.setCursor(0, 1);
-  lcd.print("SAFE OPEN!");
-
-
-  tone(BUZZER, 1500, 150);
-  delay(200);
-  tone(BUZZER, 2000, 200);
-
-
-  delay(1500);
-
-
-  digitalWrite(GREEN_LED, LOW);
-
-
-  enteredPIN = "";
-
-
-  showHomeScreen();
-}
-
-
-
-
-void closeSafe() {
-
-
-  safeLatch1.write(LOCKED_POS);
-  safeLatch2.write(LOCKED_POS);
-
-
-  safeOpen = false;
-
-
-  digitalWrite(GREEN_LED, LOW);
-  digitalWrite(RED_LED, LOW);
-
-
-  lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.print("SAFE CLOSED!");
-
-
-  lcd.setCursor(0, 1);
-  lcd.print("LOCKED!");
-
-
-  tone(BUZZER, 1000, 200);
-
-
-  delay(1500);
-
-
-  enteredPIN = "";
-
-
-  showHomeScreen();
-}
-
-
-
-
-// =================================
-// CONFIGURACAO INICIAL
-// =================================
-
+String enteredPIN = "";   // PIN typed so far
+int wrongAttempts = 0;    // Counts consecutive wrong entries
+bool safeOpen = false;    // Tracks if the safe is currently unlocked
 
 void setup() {
 
-
+  // Start the LCD
   lcd.init();
   lcd.backlight();
 
-
+  // LEDs and buzzer start off
   pinMode(GREEN_LED, OUTPUT);
   pinMode(RED_LED, OUTPUT);
   pinMode(BUZZER, OUTPUT);
 
-
   digitalWrite(GREEN_LED, LOW);
   digitalWrite(RED_LED, LOW);
 
-
+  // Sensor pins
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
 
-
-  // LIGA OS DOIS SERVOS
+  // Start with the safe locked
   safeLatch1.attach(SERVO1_PIN);
   safeLatch2.attach(SERVO2_PIN);
 
-
-  // COMECA COM O COFRE FECHADO
   safeLatch1.write(LOCKED_POS);
   safeLatch2.write(LOCKED_POS);
 
-
   safeOpen = false;
-
 
   showHomeScreen();
 }
 
-
-
-
-// =================================
-// LOOP PRINCIPAL
-// =================================
-
-
 void loop() {
-
 
   char key = keypad.getKey();
 
-
   if (key) {
 
-
+    // Short beep on every key press
     tone(BUZZER, 1000, 50);
 
-
-    // CONFIRMAR SENHA
-    if (key == '#') {
-
-
-      checkPIN();
-
-
+    // Se o cofre estiver aberto, pressionar '*' tranca o cofre
+    if (safeOpen) {
+      if (key == '*') {
+        closeSafe();
+      }
+      return;
     }
 
+    // # = enter
+    if (key == '#') {
+      checkPIN();
+    }
 
-    // APAGAR SENHA
+    // * = clear
     else if (key == '*') {
-
-
       enteredPIN = "";
       showHomeScreen();
-
-
     }
 
-
-    // DIGITAR NUMEROS
+    // Digits only, up to 4 characters
     else if (key >= '0' && key <= '9') {
-
 
       if (enteredPIN.length() < 4) {
 
-
         enteredPIN += key;
 
-
+        // Show a * for each digit entered
         lcd.setCursor(5 + enteredPIN.length() - 1, 1);
         lcd.print("*");
-
-
       }
     }
   }
 
-
-  updateSensorStatus();
+  // Update the sensor status on the LCD when closed
+  if (!safeOpen) {
+    updateSensorStatus();
+  }
 }
 
-
-
-
-// =================================
-// SENSOR ULTRASSONICO
-// =================================
-
-
+// Read the HC-SR04 distance in cm (-1 = no echo)
 long readDistanceCm() {
-
 
   digitalWrite(TRIG_PIN, LOW);
   delayMicroseconds(2);
-
-
   digitalWrite(TRIG_PIN, HIGH);
   delayMicroseconds(10);
-
-
   digitalWrite(TRIG_PIN, LOW);
 
-
   long duration = pulseIn(ECHO_PIN, HIGH, 30000);
-
 
   if (duration == 0) {
     return -1;
   }
 
-
   return duration / 58;
 }
 
-
-
-
+// Show INSIDE / EMPTY at the right side of the second LCD line
 void updateSensorStatus() {
-
 
   if (millis() - lastSensorRead < SENSOR_INTERVAL) {
     return;
   }
 
-
   lastSensorRead = millis();
 
-
   long distance = readDistanceCm();
-
-
-  bool somethingInside =
-    (distance > 0 && distance <= DISTANCE_LIMIT);
-
+  bool somethingInside = (distance > 0 && distance <= DISTANCE_LIMIT);
 
   lcd.setCursor(10, 1);
 
-
   if (somethingInside) {
-
-
     lcd.print("INSIDE");
-
-
   } else {
-
-
     lcd.print("EMPTY ");
-
-
   }
 }
 
-
-
-
-// =================================
-// TELA INICIAL
-// =================================
-
-
+// Draw the default screen
 void showHomeScreen() {
 
-
   lcd.clear();
-
 
   lcd.setCursor(0, 0);
   lcd.print(" DIGITAL SAFE ");
 
-
   lcd.setCursor(0, 1);
   lcd.print("PIN: ");
-
-
 }
 
-
-
-
-// =================================
-// VERIFICAR SENHA
-// =================================
-
-
+// Check the entered PIN and react
 void checkPIN() {
 
-
-  // SENHA PARA ABRIR
-  if (enteredPIN == OPEN_PIN) {
-
+  // Correct PIN: unlock the safe
+  if (enteredPIN == CORRECT_PIN) {
 
     wrongAttempts = 0;
+    safeOpen = true;
 
+    digitalWrite(RED_LED, LOW);
+    digitalWrite(GREEN_LED, HIGH);
 
-    if (!safeOpen) {
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("ACCESS GRANTED");
 
+    lcd.setCursor(0, 1);
+    lcd.print("PRESS * TO LOCK");
 
-      openSafe();
+    // Success sound
+    tone(BUZZER, 1500, 150);
+    delay(200);
+    tone(BUZZER, 2000, 200);
 
+    // Open both latches
+    safeLatch1.write(UNLOCKED_POS);
+    safeLatch2.write(UNLOCKED_POS);
 
-    } else {
-
-
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("SAFE ALREADY");
-
-
-      lcd.setCursor(0, 1);
-      lcd.print("OPEN!");
-
-
-      delay(1500);
-
-
-      enteredPIN = "";
-      showHomeScreen();
-
-
-    }
-
-
+    enteredPIN = "";
   }
 
-
-  // SENHA PARA FECHAR
-  else if (enteredPIN == CLOSE_PIN) {
-
-
-    wrongAttempts = 0;
-
-
-    if (safeOpen) {
-
-
-      closeSafe();
-
-
-    } else {
-
-
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("SAFE IS");
-
-
-      lcd.setCursor(0, 1);
-      lcd.print("ALREADY CLOSED");
-
-
-      delay(1500);
-
-
-      enteredPIN = "";
-      showHomeScreen();
-
-
-    }
-
-
-  }
-
-
-  // SENHA ERRADA
+  // Wrong PIN
   else {
 
-
     wrongAttempts++;
-
 
     digitalWrite(GREEN_LED, LOW);
     digitalWrite(RED_LED, HIGH);
 
-
     lcd.clear();
-
-
     lcd.setCursor(0, 0);
     lcd.print("WRONG PIN!");
-
 
     lcd.setCursor(0, 1);
     lcd.print("TRY AGAIN");
 
-
+    // Low error tone
     tone(BUZZER, 400, 500);
-
 
     delay(1500);
 
-
     digitalWrite(RED_LED, LOW);
-
 
     enteredPIN = "";
 
-
-    // TRES TENTATIVAS ERRADAS
+    // After 3 wrong attempts, sound the alarm and lock out for 5 seconds
     if (wrongAttempts >= 3) {
 
-
       lcd.clear();
-
 
       lcd.setCursor(0, 0);
       lcd.print("ALARM!");
 
-
       lcd.setCursor(0, 1);
       lcd.print("WAIT 5 SEC");
 
-
       digitalWrite(RED_LED, HIGH);
 
-
+      // Alternating siren tones, 1 second per loop
       for (int i = 0; i < 5; i++) {
-
 
         tone(BUZZER, 700, 400);
         delay(500);
 
-
         tone(BUZZER, 1200, 400);
         delay(500);
-
-
       }
-
 
       digitalWrite(RED_LED, LOW);
 
-
       wrongAttempts = 0;
-
-
     }
 
-
     showHomeScreen();
-
-
   }
+}
+
+// Close and lock the safe
+void closeSafe() {
+
+  safeLatch1.write(LOCKED_POS);
+  safeLatch2.write(LOCKED_POS);
+
+  safeOpen = false;
+
+  digitalWrite(GREEN_LED, LOW);
+  digitalWrite(RED_LED, LOW);
+
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("SAFE CLOSED!");
+
+  lcd.setCursor(0, 1);
+  lcd.print("LOCKED!");
+
+  tone(BUZZER, 1000, 200);
+
+  delay(1500);
+
+  enteredPIN = "";
+  showHomeScreen();
 }
