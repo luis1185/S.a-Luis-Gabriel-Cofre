@@ -11,7 +11,7 @@ Servo safeLatch1;
 Servo safeLatch2;
 
 const int SERVO1_PIN = 9;
-const int SERVO2_PIN = 13; // Altere caso esteja usando outro pino (ex: A3)
+const int SERVO2_PIN = 13; // Pino livre escolhido para o segundo servo (ou use A3)
 const int LOCKED_POS = 0;
 const int UNLOCKED_POS = 90;
 
@@ -21,10 +21,11 @@ const int RED_LED = 11;
 const int BUZZER = 12;
 
 // ===== HC-SR04 sensor =====
+// Vcc -> 5V, GND -> GND (power rails)
 const int TRIG_PIN = A0;
-const int ECHO_PIN = A2;
-const int DISTANCE_LIMIT = 20;
-const unsigned long SENSOR_INTERVAL = 300;
+const int ECHO_PIN = A2;                 // A1 is already used by the keypad
+const int DISTANCE_LIMIT = 20;           // cm: closer than this = something inside
+const unsigned long SENSOR_INTERVAL = 300; // ms between readings
 unsigned long lastSensorRead = 0;
 // ==========================
 
@@ -78,11 +79,8 @@ void setup() {
   // Start with the safe locked
   safeLatch1.attach(SERVO1_PIN);
   safeLatch2.attach(SERVO2_PIN);
-
   safeLatch1.write(LOCKED_POS);
   safeLatch2.write(LOCKED_POS);
-
-  safeOpen = false;
 
   showHomeScreen();
 }
@@ -101,7 +99,7 @@ void loop() {
       if (key == '*') {
         closeSafe();
       }
-      return;
+      return; // Ignora digitação de PIN enquanto estiver aberto
     }
 
     // # = enter
@@ -129,7 +127,7 @@ void loop() {
     }
   }
 
-  // Update the sensor status on the LCD when closed
+  // Update the sensor status on the LCD only when closed/on home screen
   if (!safeOpen) {
     updateSensorStatus();
   }
